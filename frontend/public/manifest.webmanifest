@@ -1,0 +1,9 @@
+{
+  "name": "肤况外观观察",
+  "short_name": "肤况观察",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#d5dbe0",
+  "theme_color": "#d5dbe0",
+  "lang": "zh-CN"
+}

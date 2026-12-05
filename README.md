@@ -1,0 +1,45 @@
+# 肤况外观观察（原型）
+
+手机网页：拍一张正脸，做拍前质检，用结果卡描述**照片里能看见的外观**。不是诊断，没有总分。
+
+当前是 **mock 样稿**：报告来自固定假数据，界面会写「样稿 · 非实测」。接通 Face++ 并完成同人重拍验收之前，不锁定上线字段。
+
+## 本地运行
+
+需要两扇窗口，或直接双击 `run.bat`。
+
+```
+D:\Python312\python.exe -m pip install -r backend\requirements.txt
+D:\Python312\python.exe -m uvicorn app.main:app --reload --app-dir backend --port 8787
+```
+
+```
+cd frontend
+npm install
+npm run dev
+```
+
+网页（HTTPS，手机请走这个）：
+
+https://shenhuisi.github.io/skin-scan/
+
+样稿在浏览器里出报告，照片不上传。电脑摄像头只供开发预览。
+
+本地也可以只开一扇窗口（先 `npm run build`）：
+
+```
+D:\Python312\python.exe -m uvicorn app.main:app --app-dir backend --port 8787
+```
+
+然后打开 http://127.0.0.1:8787/
+
+## 隐私（首版）
+
+- 无账号。报告只在当前页，关掉即消失。
+- 本服务：处理照片只为生成这一次观察；默认不写原图到磁盘。
+- Face++：mock 阶段**不发送**照片。实测前必须书面确认对方是否留存、是否训练、处理地点和删除机制，并改同意文案。
+- 仅 18 岁以上内测。
+
+## Face++
+
+申请测试 Key 后放到环境变量（不要进 git）。字段映射见 `docs/facepp-mapping.md`。没见到真实 JSON 之前，不要把文档表格写成产品能力。
