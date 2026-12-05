@@ -104,6 +104,18 @@ h1 {
 }
 
 .fine { color: var(--muted); font-size: 12px; margin: 10px 0 18px; }
+.load-meter {
+  height: 4px;
+  margin: 12px 0 6px;
+  background: var(--line);
+  overflow: hidden;
+}
+.load-meter-bar {
+  display: block;
+  height: 100%;
+  background: var(--copper);
+  transition: width 0.2s ease;
+}
 
 .text-link {
   display: block;

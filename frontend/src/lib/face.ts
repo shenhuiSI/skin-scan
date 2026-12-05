@@ -14,6 +14,31 @@ type Landmarker = {
 type VisionMod = typeof import("@mediapipe/tasks-vision");
 type Fileset = Awaited<ReturnType<VisionMod["FilesetResolver"]["forVisionTasks"]>>;
 
+export type DetectorProgress = {
+  phase: "download" | "init" | "ready" | "failed";
+  loaded: number;
+  total: number;
+  error?: string;
+};
+
+export type FaceHit = {
+  count: number;
+  box: FaceBox | null;
+  landmarks: Pt[] | null;
+  yaw: number | null;
+};
+
+const TASK_BYTES = 3_758_596;
+const WASM_JS_BYTES = 203_819;
+const WASM_BYTES = 9_514_390;
+const TOTAL_BYTES = TASK_BYTES + WASM_JS_BYTES + WASM_BYTES;
+
+const WASM_ROOTS = [
+  "https://cdn.npmmirror.com/packages/@mediapipe/tasks-vision/0.10.17/files/wasm",
+  "", // same-origin, filled in filesetFrom
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm",
+];
+
 let visionMod: VisionMod | null = null;
 let fileset: Fileset | null = null;
 let videoLm: Landmarker | null = null;
@@ -23,13 +48,8 @@ let loadError = "";
 let loading: Promise<boolean> | null = null;
 let imageLoading: Promise<boolean> | null = null;
 let lastTs = 0;
-
-export type FaceHit = {
-  count: number;
-  box: FaceBox | null;
-  landmarks: Pt[] | null;
-  yaw: number | null;
-};
+let lastProgress: DetectorProgress = { phase: "download", loaded: 0, total: TOTAL_BYTES };
+const listeners = new Set<(p: DetectorProgress) => void>();
 
 export function isDetectorReady(): boolean {
   return Boolean(videoLm);
@@ -43,11 +63,27 @@ export function detectorError(): string {
   return loadError;
 }
 
+export function onDetectorProgress(cb: (p: DetectorProgress) => void): () => void {
+  listeners.add(cb);
+  cb(lastProgress);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
 export async function ensureDetector(): Promise<boolean> {
-  if (videoLm) return true;
+  if (videoLm) {
+    emit({ phase: "ready", loaded: TOTAL_BYTES, total: TOTAL_BYTES });
+    return true;
+  }
   if (failed) return false;
   if (!loading) loading = load();
   return loading;
+}
+
+function emit(p: DetectorProgress) {
+  lastProgress = p;
+  listeners.forEach((cb) => cb(p));
 }
 
 function asset(path: string): string {
@@ -72,16 +108,23 @@ function withTimeout<T>(p: Promise<T>, ms: number, msg: string): Promise<T> {
   });
 }
 
-async function reachable(url: string, ms: number): Promise<boolean> {
+async function prefetch(url: string, expected: number, baseLoaded: number): Promise<boolean> {
   try {
-    const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(ms) });
-    if (res.ok) return true;
-  } catch {
-    /* GitHub Pages supports HEAD; some CDNs do not. */
-  }
-  try {
-    const res = await fetch(url, { method: "GET", signal: AbortSignal.timeout(ms) });
-    return res.ok;
+    const res = await fetch(url, { cache: "force-cache" });
+    if (!res.ok || !res.body) return false;
+    const reader = res.body.getReader();
+    let got = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.byteLength;
+      emit({
+        phase: "download",
+        loaded: Math.min(TOTAL_BYTES, baseLoaded + got),
+        total: TOTAL_BYTES,
+      });
+    }
+    return got > 0 || expected === 0;
   } catch {
     return false;
   }
@@ -89,35 +132,34 @@ async function reachable(url: string, ms: number): Promise<boolean> {
 
 async function filesetFrom(mod: VisionMod): Promise<Fileset> {
   if (fileset) return fileset;
-  const bases = [
-    { root: asset("mediapipe/wasm").replace(/\/$/, ""), probeMs: 8000, buildMs: 60000 },
-    {
-      root: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm",
-      probeMs: 4000,
-      buildMs: 8000,
-    },
-    {
-      root: "https://unpkg.com/@mediapipe/tasks-vision@0.10.17/wasm",
-      probeMs: 4000,
-      buildMs: 8000,
-    },
-    {
-      root: "https://cdn.npmmirror.com/packages/@mediapipe/tasks-vision/0.10.17/files/wasm",
-      probeMs: 4000,
-      buildMs: 8000,
-    },
-  ];
+  const local = asset("mediapipe/wasm").replace(/\/$/, "");
+  const roots = WASM_ROOTS.map((root) => root || local);
+  const taskUrl = asset("mediapipe/face_landmarker.task");
   let last = "";
-  for (const base of bases) {
-    if (!(await reachable(`${base.root}/vision_wasm_internal.js`, base.probeMs))) {
-      last = `${base.root} 不可用`;
+  for (const root of roots) {
+    emit({ phase: "download", loaded: 0, total: TOTAL_BYTES });
+    const jsBudget = root.includes("://") ? 8000 : 20000;
+    const jsOk = await withTimeout(
+      prefetch(`${root}/vision_wasm_internal.js`, WASM_JS_BYTES, 0),
+      jsBudget,
+      "脚本超时",
+    ).catch(() => false);
+    if (!jsOk) {
+      last = `${root} 脚本不可用`;
       continue;
     }
+    const wasmOk = await prefetch(`${root}/vision_wasm_internal.wasm`, WASM_BYTES, WASM_JS_BYTES);
+    if (!wasmOk) {
+      last = `${root} 运算库不可用`;
+      continue;
+    }
+    await prefetch(taskUrl, TASK_BYTES, WASM_JS_BYTES + WASM_BYTES);
     try {
+      emit({ phase: "init", loaded: TOTAL_BYTES, total: TOTAL_BYTES });
       fileset = await withTimeout(
-        mod.FilesetResolver.forVisionTasks(base.root),
-        base.buildMs,
-        "人脸运算库加载超时",
+        mod.FilesetResolver.forVisionTasks(root),
+        20000,
+        "人脸运算库初始化超时",
       );
       return fileset;
     } catch (e) {
@@ -138,16 +180,20 @@ async function createLandmarker(runningMode: "VIDEO" | "IMAGE"): Promise<Landmar
 
 async function load(): Promise<boolean> {
   try {
+    emit({ phase: "download", loaded: 0, total: TOTAL_BYTES });
     visionMod = await import("@mediapipe/tasks-vision");
     await filesetFrom(visionMod);
+    emit({ phase: "init", loaded: TOTAL_BYTES, total: TOTAL_BYTES });
     videoLm = await createLandmarker("VIDEO");
     setMeshEdges(visionMod.FaceLandmarker.FACE_LANDMARKS_TESSELATION ?? []);
+    emit({ phase: "ready", loaded: TOTAL_BYTES, total: TOTAL_BYTES });
     return true;
   } catch (e) {
     failed = true;
     loadError = e instanceof Error ? e.message : "人脸模型加载失败";
     videoLm = null;
     fileset = null;
+    emit({ phase: "failed", loaded: lastProgress.loaded, total: TOTAL_BYTES, error: loadError });
     return false;
   }
 }

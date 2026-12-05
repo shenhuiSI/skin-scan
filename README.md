@@ -42,4 +42,4 @@ D:\Python312\python.exe -m uvicorn app.main:app --app-dir backend --port 8787
 
 ## Face++
 
-申请测试 Key 后放到环境变量（不要进 git）。字段映射见 `docs/facepp-mapping.md`。没见到真实 JSON 之前，不要把文档表格写成产品能力。
+电脑打开 [旷视控制台](https://console.faceplusplus.com.cn/) 用手机号注册，创建应用后复制 **API Key** 和 **API Secret**。皮肤分析要单独开通：基础版 `skinanalyze`、高阶版 `skinanalyze_advanced`、专业版。试用 Key 常会 403，需要充值或找售前开通测试。Key 放环境变量 `FACEPP_API_KEY` / `FACEPP_API_SECRET`，不要进 git、不要写进网页。字段映射见 `docs/facepp-mapping.md`。没见到真实 JSON 之前，不要把文档表格写成产品能力。

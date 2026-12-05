@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchDemoReport } from "../lib/api";
-import { ensureDetector } from "../lib/face";
+import { ensureDetector, onDetectorProgress, type DetectorProgress } from "../lib/face";
 import { STATIC_PRIVACY } from "../lib/fixture";
 import type { Report } from "../types";
 
@@ -11,11 +11,23 @@ export function Welcome({ onStart, onDemo }: Props) {
   const [notDx, setNotDx] = useState(false);
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState("");
+  const [model, setModel] = useState<DetectorProgress>({ phase: "download", loaded: 0, total: 1 });
   const ready = adult && notDx;
   const doc = STATIC_PRIVACY;
+  const mb = (n: number) => `${(n / 1048576).toFixed(1)}`;
+  const modelLabel =
+    model.phase === "ready"
+      ? "人脸识别已就绪"
+      : model.phase === "failed"
+        ? `人脸识别没加载到：${model.error || "请稍后重试"}`
+        : model.phase === "init"
+          ? "正在启动人脸识别…"
+          : `正在下载人脸识别 ${mb(model.loaded)} / ${mb(model.total)} MB`;
 
   useEffect(() => {
+    const off = onDetectorProgress(setModel);
     void ensureDetector();
+    return off;
   }, []);
 
   return (
@@ -52,7 +64,16 @@ export function Welcome({ onStart, onDemo }: Props) {
       <button className="btn" disabled={!ready} onClick={onStart}>
         拍一张正脸
       </button>
-      <p className="fine">照片留在这台手机。没有账号，没有回看。</p>
+      <div className="load-meter" aria-live="polite">
+        <span
+          className="load-meter-bar"
+          style={{
+            width: `${Math.min(100, Math.round((model.loaded / Math.max(model.total, 1)) * 100))}%`,
+          }}
+        />
+      </div>
+      <p className={`fine ${model.phase === "failed" ? "error" : ""}`}>{modelLabel}</p>
+      <p className="fine">照片留在这台手机。没有账号，没有回看。第一次大约 13MB，下次不用再下。</p>
 
       <button className="text-link" type="button" onClick={() => setOpen((v) => !v)}>
         {open ? "收起处理说明" : "照片怎么处理"}
