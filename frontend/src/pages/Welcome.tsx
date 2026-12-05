@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fetchDemoReport } from "../lib/api";
+import { ensureDetector } from "../lib/face";
 import { STATIC_PRIVACY } from "../lib/fixture";
 import type { Report } from "../types";
 
@@ -12,6 +13,10 @@ export function Welcome({ onStart, onDemo }: Props) {
   const [err, setErr] = useState("");
   const ready = adult && notDx;
   const doc = STATIC_PRIVACY;
+
+  useEffect(() => {
+    void ensureDetector();
+  }, []);
 
   return (
     <div className="welcome">

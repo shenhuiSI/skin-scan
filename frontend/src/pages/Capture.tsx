@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { detectFace, detectStill, detectorError, detectorFailed, ensureDetector } from "../lib/face";
+import {
+  detectFace,
+  detectStill,
+  detectorError,
+  detectorFailed,
+  ensureDetector,
+  isDetectorReady,
+} from "../lib/face";
 import { buildOnDeviceReport } from "../lib/observe";
 import { drawTrack, fitCanvas, type Pt } from "../lib/overlay";
 import { analyzeFrame, analyzeSource, snapshotJpeg, type FaceBox } from "../lib/quality";
@@ -33,7 +40,7 @@ export function Capture({ onReport, onBack }: Props) {
     let ready = false;
 
     async function start() {
-      setHint("正在加载人脸模型…");
+      setHint(isDetectorReady() ? "正在打开摄像头" : "正在加载人脸识别，第一次需要几秒");
       const modelP = ensureDetector().then((ok) => {
         if (dead) return ok;
         ready = ok;
@@ -74,6 +81,10 @@ export function Capture({ onReport, onBack }: Props) {
           if (!v?.videoWidth) {
             const idle = fitCanvas(overlay, viewW, viewH);
             if (idle) drawTrack(idle, viewW, viewH, 720, 1280, true, null, false, now);
+            if (now - lastUi > 100) {
+              lastUi = now;
+              setHint(ready ? "正在打开摄像头" : "正在加载人脸识别，第一次需要几秒");
+            }
             return;
           }
           const hit = ready ? detectFace(v) : { count: 0, box: null, landmarks: null, yaw: null };
@@ -110,7 +121,7 @@ export function Capture({ onReport, onBack }: Props) {
             setLocked(ok);
             setHint(
               !ready
-                ? "正在加载人脸模型…"
+                ? "正在加载人脸识别，第一次需要几秒"
                 : ok
                   ? "五官已锁定，可以拍"
                   : hit.count === 0
@@ -122,10 +133,13 @@ export function Capture({ onReport, onBack }: Props) {
         raf = requestAnimationFrame(tick);
         await modelP;
       } catch {
-        await modelP;
         if (dead) return;
         setErr("打不开摄像头。请允许权限，或改从相册选一张正脸。");
-        setHint(ready ? "摄像头没打开，可以从相册选一张正脸" : "人脸模型还没准备好，可稍后重试");
+        setHint(ready ? "摄像头没打开，可以从相册选一张正脸" : "人脸识别还在加载，可先从相册选一张");
+        void modelP.then((ok) => {
+          if (dead) return;
+          setHint(ok ? "摄像头没打开，可以从相册选一张正脸" : "人脸识别没加载到，可稍后重试或改用相册");
+        });
         const idle = (now: number) => {
           if (dead) return;
           raf = requestAnimationFrame(idle);
