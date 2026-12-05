@@ -64,9 +64,17 @@ export function analyzeFrame(
   box: FaceBox | null,
   detectorReady: boolean,
 ): QualityReading {
+  return analyzeSource(video, video.videoWidth, video.videoHeight, box, detectorReady);
+}
+
+export function analyzeSource(
+  source: CanvasImageSource,
+  trackWidth: number,
+  trackHeight: number,
+  box: FaceBox | null,
+  detectorReady: boolean,
+): QualityReading {
   const notes: string[] = [];
-  const trackWidth = video.videoWidth || 0;
-  const trackHeight = video.videoHeight || 0;
   if (!scratchCtx || trackWidth < 2) {
     return {
       trackWidth,
@@ -87,7 +95,7 @@ export function analyzeFrame(
   const sampleH = Math.max(2, Math.round((sampleW * trackHeight) / trackWidth));
   scratch.width = sampleW;
   scratch.height = sampleH;
-  scratchCtx.drawImage(video, 0, 0, sampleW, sampleH);
+  scratchCtx.drawImage(source, 0, 0, sampleW, sampleH);
   const img = scratchCtx.getImageData(0, 0, sampleW, sampleH);
   const mid = Math.floor(sampleW / 2);
   const insetX = Math.floor(sampleW * 0.22);
@@ -110,30 +118,30 @@ export function analyzeFrame(
 
   if (trackWidth && trackHeight) {
     if (trackWidth * trackHeight < 480 * 480) {
-      notes.push(`画面偏小 ${trackWidth}×${trackHeight}（轨道实值，不是请求值）`);
+      notes.push("画面有点小，换后置或靠近一点");
     }
   }
-  if (luma < THRESHOLD.lumaMin) notes.push("光线偏暗");
-  if (luma > THRESHOLD.lumaMax) notes.push("画面偏亮、可能过曝");
-  if (lumaDelta > THRESHOLD.lumaDeltaMax) notes.push("左右光线差较大，容易阴阳脸");
-  if (sharpness < THRESHOLD.sharpnessMin) notes.push("画面偏糊，请停稳再拍");
+  if (luma < THRESHOLD.lumaMin) notes.push("光线不够，面向窗户或打开灯");
+  if (luma > THRESHOLD.lumaMax) notes.push("太亮了，躲开直射光");
+  if (lumaDelta > THRESHOLD.lumaDeltaMax) notes.push("左右一边亮一边暗，换个均匀的光");
+  if (sharpness < THRESHOLD.sharpnessMin) notes.push("有点糊，停稳再拍");
 
   if (detectorReady) {
-    if (!box) notes.push("没有检测到正脸，请把脸放进取景框");
+    if (!box) notes.push("把脸放进圈里，正对镜头");
     else {
       if (faceWidthPx !== null && faceWidthPx < THRESHOLD.faceWidthPxMin) {
-        notes.push(`脸部有效宽度约 ${faceWidthPx}px，请靠近一点`);
+        notes.push("再靠近一点");
       }
-      if (faceFill !== null && faceFill < THRESHOLD.faceFillMin) notes.push("脸在画面里偏小");
-      if (faceFill !== null && faceFill > THRESHOLD.faceFillMax) notes.push("脸太大，请稍退后");
+      if (faceFill !== null && faceFill < THRESHOLD.faceFillMin) notes.push("再靠近一点");
+      if (faceFill !== null && faceFill > THRESHOLD.faceFillMax) notes.push("稍稍退后一点");
       const cx = box.x + box.width / 2;
       const cy = box.y + box.height / 2;
       if (Math.abs(cx / trackWidth - 0.5) > 0.18 || Math.abs(cy / trackHeight - 0.48) > 0.18) {
-        notes.push("请把脸放在取景框中间，正对镜头");
+        notes.push("把脸移到圈中间");
       }
     }
   } else {
-    notes.push("人脸检测未加载，请自行把脸对齐取景框并正对镜头");
+    notes.push("正在准备人脸检测，先把脸对进圈里");
   }
 
   const lightingOk =

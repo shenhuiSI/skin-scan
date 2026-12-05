@@ -1,57 +1,103 @@
-import type { Report } from "../types";
+import { useState } from "react";
+import type { ObservationCard, Report } from "../types";
 
 type Props = { report: Report; onRetake: () => void };
 
 export function ReportView({ report, onRetake }: Props) {
-  const mock = report.mode === "mock";
+  const example = report.mode === "mock";
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [more, setMore] = useState<"care" | "edu" | "clinic" | null>("care");
+
   return (
-    <div className="shell">
-      <div className="kicker">外观观察单</div>
-      <h1>这次照片里看见的</h1>
-      {mock && <div className="banner">样稿 · 非实测 · 下列卡片来自固定假数据，不是对你这张脸的分析结果</div>}
-      <p className="lede">{report.disclaimer}</p>
-      <p className="lede" style={{ fontSize: 13 }}>
-        报告只在当前页面。没有回看链接。关掉页面后不会保存在本服务。
-      </p>
+    <div className="report">
+      <p className="eyebrow">这张照片</p>
+      <h1>看见的东西</h1>
+      {example && <div className="banner">示例报告，不是对你这张脸的分析</div>}
 
-      <div className="stack">
+      {report.photoUrl && (
+        <div className="portrait">
+          <img
+            src={report.photoUrl}
+            alt="这次拍的正脸"
+            style={report.photoMirrored === false ? { transform: "none" } : undefined}
+          />
+        </div>
+      )}
+
+      <p className="summary">{report.summary}</p>
+      <p className="lede tight">{report.disclaimer}</p>
+
+      <ul className="findings">
         {report.cards.map((card) => (
-          <article className="card" key={card.id}>
-            <span className={`stamp ${card.status}`}>
-              {card.status === "observed" ? "所见" : "本次无法判断"}
-            </span>
-            <h2>{card.title}</h2>
-            <div className="label">本次照片看见什么</div>
-            <p>{card.seen}</p>
-            <div className="label">什么可能影响观察</div>
-            <p>{card.limits}</p>
-            <div className="label">一般护理怎么做</div>
-            <p>{card.care}</p>
-          </article>
+          <Finding
+            key={card.id}
+            card={card}
+            open={openId === card.id}
+            onToggle={() => setOpenId(openId === card.id ? null : card.id)}
+          />
         ))}
+      </ul>
 
-        {report.education.map((ed) => (
-          <article className="card" key={ed.id}>
-            <span className="stamp cannot_judge">科普 · 非检测结果</span>
-            <h2>{ed.title}</h2>
-            <p>{ed.body}</p>
-          </article>
-        ))}
+      <section className="fold">
+        <button type="button" className="fold-h" onClick={() => setMore(more === "care" ? null : "care")}>
+          一般护理
+        </button>
+        {more === "care" && <p>{report.care}</p>}
+      </section>
 
-        <article className="clinic">
-          <h2>{report.clinic.title}</h2>
-          <p>{report.clinic.body}</p>
-        </article>
-      </div>
+      <section className="fold">
+        <button type="button" className="fold-h" onClick={() => setMore(more === "edu" ? null : "edu")}>
+          这次没做的检测
+        </button>
+        {more === "edu" &&
+          report.education.map((ed) => (
+            <p key={ed.id}>
+              <strong>{ed.title}。</strong>
+              {ed.body}
+            </p>
+          ))}
+      </section>
 
-      <div style={{ height: 16 }} />
+      <section className="fold">
+        <button type="button" className="fold-h" onClick={() => setMore(more === "clinic" ? null : "clinic")}>
+          {report.clinic.title}
+        </button>
+        {more === "clinic" && <p>{report.clinic.body}</p>}
+      </section>
+
       <button className="btn" onClick={onRetake}>
-        再拍一张（不会留下这一份）
+        再拍一张
       </button>
-      <p className="lede" style={{ marginTop: 12, fontSize: 12 }}>
-        {report.adult_only} 版本 {report.version}
-        {report.provider_note ? ` · ${report.provider_note}` : ""}
+      <p className="fine">
+        {report.adult_only} {report.provider_note}
       </p>
     </div>
+  );
+}
+
+function Finding({
+  card,
+  open,
+  onToggle,
+}: {
+  card: ObservationCard;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const miss = card.status === "cannot_judge";
+  return (
+    <li>
+      <button type="button" className={`finding ${miss ? "miss" : "seen"}`} onClick={onToggle}>
+        <span className="finding-mark">{miss ? "看不清" : "看见"}</span>
+        <span className="finding-body">
+          <span className="finding-title">
+            {card.title}
+            <i>{card.region}</i>
+          </span>
+          <span className="finding-seen">{miss ? card.limits : card.seen}</span>
+        </span>
+      </button>
+      {open && !miss && <p className="finding-more">{card.limits}</p>}
+    </li>
   );
 }

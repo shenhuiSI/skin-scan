@@ -6,7 +6,8 @@ export type ObservationCard = {
   status: CardStatus;
   seen: string;
   limits: string;
-  care: string;
+  region: string;
+  visibility: "low" | "mid" | "high" | null;
 };
 
 export type Report = {
@@ -16,6 +17,10 @@ export type Report = {
   adult_only: string;
   session_only: boolean;
   stores_original_image: boolean;
+  summary: string;
+  photoUrl?: string;
+  photoMirrored?: boolean;
+  care: string;
   capture: Record<string, unknown>;
   cards: ObservationCard[];
   education: { id: string; title: string; body: string }[];

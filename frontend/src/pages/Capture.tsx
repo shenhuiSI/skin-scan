@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { detectFace, ensureDetector } from "../lib/face";
-import { analyzeFrame, snapshotJpeg } from "../lib/quality";
-import { submitObserve } from "../lib/api";
+import { detectFace, detectStill, ensureDetector } from "../lib/face";
+import { buildOnDeviceReport } from "../lib/observe";
+import { analyzeFrame, analyzeSource, snapshotJpeg, type FaceBox } from "../lib/quality";
 import type { QualityReading, Report } from "../types";
 
-type Props = { onReport: (report: Report) => void; onBack: () => void };
+type Props = {
+  onReport: (report: Report) => void;
+  onBack: () => void;
+};
 
 export function Capture({ onReport, onBack }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<FaceBox | null>(null);
   const [quality, setQuality] = useState<QualityReading | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [manual, setManual] = useState(false);
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [detectorReady, setDetectorReady] = useState(false);
+  const [hint, setHint] = useState("正对镜头，把脸放进圈里");
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -43,16 +48,20 @@ export function Capture({ onReport, onBack }: Props) {
           if (dead || !videoRef.current) return;
           const det = detectFace(videoRef.current);
           const useBox = det.count === 1 ? det.box : null;
+          boxRef.current = useBox;
           const q = analyzeFrame(videoRef.current, useBox, ok);
-          if (det.count > 1) q.notes = ["画面里超过一张脸", ...q.notes];
-          if (det.count > 1) q.ok = false;
+          if (det.count > 1) {
+            q.notes = ["画面里只能有一张脸", ...q.notes];
+            q.ok = false;
+          }
           q.faceCount = ok ? det.count : null;
           setQuality({ ...q });
+          setHint(q.ok ? "可以拍了" : q.notes[0] || "把脸放进圈里");
         };
         tick();
         timer = window.setInterval(tick, 220);
       } catch {
-        setErr("打不开摄像头。请允许权限后重试。加到主屏幕后是否要重新授权，以这台手机实测为准。");
+        setErr("打不开摄像头。请允许权限，或改从相册选一张正脸。");
       }
     }
     start();
@@ -67,91 +76,125 @@ export function Capture({ onReport, onBack }: Props) {
     Boolean(quality) &&
     !busy &&
     quality!.ok &&
-    (detectorReady || manual) &&
-    (quality!.faceCount === null || quality!.faceCount === 1);
+    detectorReady &&
+    quality!.faceCount === 1;
+
+  async function finish(blob: Blob, q: QualityReading, box: FaceBox | null, mirrored: boolean) {
+    const photoUrl = URL.createObjectURL(blob);
+    try {
+      const report = await buildOnDeviceReport(blob, q, box, photoUrl, mirrored);
+      onReport(report);
+    } catch (e) {
+      URL.revokeObjectURL(photoUrl);
+      throw e;
+    }
+  }
 
   async function shoot() {
     const video = videoRef.current;
     if (!video || !quality) return;
     setBusy(true);
     setErr("");
+    setHint("正在看这张照片");
     try {
       const blob = await snapshotJpeg(video);
-      const report = await submitObserve(blob, { ...quality, ok: true });
-      onReport(report);
+      await finish(blob, { ...quality, ok: true }, boxRef.current, facing === "user");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "提交失败");
-    } finally {
+      setErr(e instanceof Error ? e.message : "没能完成观察");
+      setBusy(false);
+    }
+  }
+
+  async function onAlbum(file: File) {
+    setBusy(true);
+    setErr("");
+    setHint("正在看这张照片");
+    try {
+      const bmp = await createImageBitmap(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("无法读取照片");
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      const detected = await detectStill(canvas);
+      const q = analyzeSource(canvas, canvas.width, canvas.height, detected.box, true);
+      if (detected.count !== 1) {
+        setErr("这张照片里没有找到一张正脸。换一张正对镜头的素颜照。");
+        setBusy(false);
+        return;
+      }
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("读取失败"))), "image/jpeg", 0.92);
+      });
+      await finish(blob, q, detected.box, false);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "这张照片读不了");
       setBusy(false);
     }
   }
 
   const q = quality;
+  const front = facing === "user";
+
   return (
-    <div>
-      <div className="shell" style={{ paddingBottom: 8, paddingTop: 12 }}>
-        <div className="kicker">单张正脸</div>
-        <h1 style={{ fontSize: 22, margin: "4px 0 6px" }}>把脸放进取景框</h1>
-        <p className="lede" style={{ marginBottom: 8, fontSize: 13 }}>
-          素颜、均匀光、摘眼镜、拨刘海、关美颜。质检查轨道实值和脸部像素。
-        </p>
-      </div>
-      <div className="capture">
-        <video ref={videoRef} playsInline muted autoPlay />
-        <svg className="overlay" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <defs>
-            <mask id="hole">
-              <rect width="100" height="100" fill="white" />
-              <ellipse cx="50" cy="46" rx="28" ry="36" fill="black" />
-            </mask>
-          </defs>
-          <rect width="100" height="100" fill="rgba(12,16,18,0.45)" mask="url(#hole)" />
-          <ellipse cx="50" cy="46" rx="28" ry="36" fill="none" stroke="#9ad0c8" strokeWidth="0.6" />
-        </svg>
-        {q && (
-          <div className="hud">
-            <div>
-              画面 <b>{q.trackWidth}×{q.trackHeight}</b>（轨道实值）
-            </div>
-            <div>
-              脸宽 {q.faceWidthPx ?? "—"} px · 人数 {q.faceCount ?? "未检"}
-            </div>
-            <div className={q.ok ? "" : "bad"}>
-              清晰 {q.sharpness.toFixed(0)} · 亮度 {q.luma.toFixed(0)} · 左右差 {q.lumaDelta.toFixed(0)}
-            </div>
-          </div>
-        )}
-        {q && q.notes.length > 0 && (
-          <div className="notes">
-            {q.notes.map((n) => (
-              <div key={n}>{n}</div>
-            ))}
-          </div>
-        )}
-        {!detectorReady && (
-          <label className="align-check">
-            <input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} />{" "}
-            人脸检测未就绪：我已正对镜头，脸在取景框内。
-          </label>
-        )}
-        <div className="shutter-wrap">
-          <button className="shutter" disabled={!canShoot} onClick={shoot}>
-            {busy ? "生成观察…" : "拍摄正脸"}
-          </button>
-        </div>
-      </div>
-      <div className="shell" style={{ paddingTop: 12 }}>
-        {err && <p className="error">{err}</p>}
-        <button className="btn-ghost" onClick={() => setFacing(facing === "user" ? "environment" : "user")}>
-          切换镜头（当前 {facing === "user" ? "前置" : "后置"}）
+    <div className="stage">
+      <video ref={videoRef} className={front ? "mirror" : ""} playsInline muted autoPlay />
+      <svg className="oval" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+        <defs>
+          <mask id="hole">
+            <rect width="100" height="100" fill="white" />
+            <ellipse cx="50" cy="46" rx="28" ry="36" fill="black" />
+          </mask>
+        </defs>
+        <rect width="100" height="100" fill="rgba(16, 22, 24, 0.5)" mask="url(#hole)" />
+        <ellipse
+          cx="50"
+          cy="46"
+          rx="28"
+          ry="36"
+          fill="none"
+          className={q?.ok ? "rim ok" : "rim"}
+        />
+      </svg>
+
+      <div className="stage-top">
+        <button className="icon-btn" type="button" onClick={onBack} aria-label="返回">
+          ←
         </button>
-        <div style={{ height: 8 }} />
-        <button className="btn-ghost" onClick={onBack}>
-          返回说明
+        <button
+          className="icon-btn"
+          type="button"
+          onClick={() => setFacing(front ? "environment" : "user")}
+          aria-label="切换镜头"
+        >
+          ↻
         </button>
+      </div>
+
+      <p className={`hint ${q?.ok ? "ready" : ""}`}>{busy ? "正在看这张照片" : hint}</p>
+
+      <div className="stage-bottom">
+        {err && <p className="error glass">{err}</p>}
+        <button className="shutter" disabled={!canShoot} onClick={shoot} aria-label="拍摄">
+          <span />
+        </button>
+        <button className="text-link light" type="button" onClick={() => fileRef.current?.click()}>
+          从相册选一张正脸
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) onAlbum(file);
+          }}
+        />
       </div>
     </div>
   );
 }
-
-

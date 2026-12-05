@@ -1,18 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Capture } from "./pages/Capture";
-import { Consent } from "./pages/Consent";
 import { ReportView } from "./pages/Report";
+import { Welcome } from "./pages/Welcome";
 import type { Report } from "./types";
 
 export function App() {
   const [consented, setConsented] = useState(false);
   const [report, setReport] = useState<Report | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (report?.photoUrl) URL.revokeObjectURL(report.photoUrl);
+    };
+  }, [report]);
+
   if (!consented) {
     return (
-      <Consent
-        onAgree={() => setConsented(true)}
-        onDemoReport={(r) => {
+      <Welcome
+        onStart={() => setConsented(true)}
+        onDemo={(r) => {
           setConsented(true);
           setReport(r);
         }}
@@ -24,6 +30,7 @@ export function App() {
       <ReportView
         report={report}
         onRetake={() => {
+          if (report.photoUrl) URL.revokeObjectURL(report.photoUrl);
           setReport(null);
         }}
       />
