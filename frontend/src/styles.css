@@ -156,19 +156,13 @@ h1 {
   object-fit: cover;
   background: #000;
 }
-.stage video.mirror { transform: scaleX(-1); }
-.oval {
+.stage video.mirror, .scan-shot img.mirror { transform: scaleX(-1); }
+.track {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-}
-.rim {
-  stroke: rgba(246, 241, 234, 0.55);
-  stroke-width: 0.7;
-}
-.rim.ok {
-  stroke: #9ad8cf;
-  stroke-width: 0.9;
 }
 
 .stage-top {
@@ -228,20 +222,19 @@ h1 {
 .shutter:disabled { opacity: 0.35; }
 .shutter:not(:disabled) span { background: #9ad8cf; }
 
-.portrait {
-  width: 168px;
-  height: 210px;
-  margin: 8px auto 18px;
-  border-radius: 50% / 42%;
+.scan-shot {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  margin: 8px 0 18px;
   overflow: hidden;
-  box-shadow: 0 0 0 2px var(--rim), 0 12px 30px rgba(30, 42, 44, 0.12);
+  border-radius: 18px;
   background: #111;
 }
-.portrait img {
+.scan-shot img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: scaleX(-1);
 }
 
 .summary {

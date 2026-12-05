@@ -20,6 +20,7 @@ export type Report = {
   summary: string;
   photoUrl?: string;
   photoMirrored?: boolean;
+  landmarks?: { x: number; y: number }[];
   care: string;
   capture: Record<string, unknown>;
   cards: ObservationCard[];

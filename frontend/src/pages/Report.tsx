@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { drawTrack, fitCanvas } from "../lib/overlay";
 import type { ObservationCard, Report } from "../types";
 
 type Props = { report: Report; onRetake: () => void };
@@ -15,13 +16,11 @@ export function ReportView({ report, onRetake }: Props) {
       {example && <div className="banner">示例报告，不是对你这张脸的分析</div>}
 
       {report.photoUrl && (
-        <div className="portrait">
-          <img
-            src={report.photoUrl}
-            alt="这次拍的正脸"
-            style={report.photoMirrored === false ? { transform: "none" } : undefined}
-          />
-        </div>
+        <ScanShot
+          src={report.photoUrl}
+          mirrored={report.photoMirrored !== false}
+          landmarks={report.landmarks}
+        />
       )}
 
       <p className="summary">{report.summary}</p>
@@ -71,6 +70,57 @@ export function ReportView({ report, onRetake }: Props) {
       <p className="fine">
         {report.adult_only} {report.provider_note}
       </p>
+    </div>
+  );
+}
+
+function ScanShot({
+  src,
+  mirrored,
+  landmarks,
+}: {
+  src: string;
+  mirrored: boolean;
+  landmarks?: { x: number; y: number }[];
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    const canvas = canvasRef.current;
+    const wrap = wrapRef.current;
+    if (!img || !canvas || !wrap) return;
+
+    const paint = () => {
+      if (!img.naturalWidth) return;
+      const ctx = fitCanvas(canvas, wrap.clientWidth, wrap.clientHeight);
+      if (!ctx) return;
+      drawTrack(
+        ctx,
+        wrap.clientWidth,
+        wrap.clientHeight,
+        img.naturalWidth,
+        img.naturalHeight,
+        mirrored,
+        landmarks ?? null,
+        true,
+      );
+    };
+    if (img.complete) paint();
+    else img.addEventListener("load", paint);
+    window.addEventListener("resize", paint);
+    return () => {
+      img.removeEventListener("load", paint);
+      window.removeEventListener("resize", paint);
+    };
+  }, [src, mirrored, landmarks]);
+
+  return (
+    <div className="scan-shot" ref={wrapRef}>
+      <img ref={imgRef} src={src} alt="这次拍的正脸" className={mirrored ? "mirror" : ""} />
+      <canvas ref={canvasRef} className="track" />
     </div>
   );
 }

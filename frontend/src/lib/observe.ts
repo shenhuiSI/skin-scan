@@ -1,6 +1,7 @@
 import type { ObservationCard, QualityReading, Report } from "../types";
 import { ADULT_ONLY, CARE, CARDS, CLINIC, DISCLAIMER, EDUCATION, ORDER, type Grade } from "./copy";
 import { detectStill } from "./face";
+import { REGION_IDX, regionBox, type Pt } from "./overlay";
 import type { FaceBox } from "./quality";
 
 type Why = "face" | "small" | "blur" | "skin" | "light" | "default";
@@ -91,14 +92,17 @@ export async function buildOnDeviceReport(
   box: FaceBox | null,
   photoUrl: string,
   mirrored = true,
+  landmarks: Pt[] | null = null,
 ): Promise<Report> {
   const canvas = await blobToCanvas(blob);
   let face = box;
-  if (!face) {
+  let mesh = landmarks;
+  if (!face || !mesh) {
     const detected = await detectStill(canvas);
-    face = detected.box;
+    face = face ?? detected.box;
+    mesh = mesh ?? detected.landmarks;
   }
-  const cards = observeCanvas(canvas, face, quality);
+  const cards = observeCanvas(canvas, face, quality, mesh);
   const seen = cards.filter((c) => c.status === "observed").length;
   const miss = cards.length - seen;
   const summary =
@@ -108,7 +112,7 @@ export async function buildOnDeviceReport(
 
   return {
     mode: "on-device",
-    version: "0.2.0",
+    version: "0.3.0",
     disclaimer: DISCLAIMER,
     adult_only: ADULT_ONLY,
     session_only: true,
@@ -116,6 +120,7 @@ export async function buildOnDeviceReport(
     summary,
     photoUrl,
     photoMirrored: mirrored,
+    landmarks: mesh ?? undefined,
     care: CARE,
     capture: {
       width: canvas.width,
@@ -129,7 +134,7 @@ export async function buildOnDeviceReport(
     clinic: CLINIC,
     privacy_summary: { sends_to_facepp_now: false, session_only_report: true },
     provider: "on-device",
-    provider_note: "观察在这台手机的浏览器里完成，照片没有上传。",
+    provider_note: "用五官网格锁住这张正脸，在这台手机里观察，照片没有上传。",
   };
 }
 
@@ -137,6 +142,7 @@ export function observeCanvas(
   canvas: HTMLCanvasElement,
   box: FaceBox | null,
   quality: QualityReading,
+  landmarks: Pt[] | null = null,
 ): ObservationCard[] {
   const unclearAll = (why: Why) => ORDER.map((id) => card(id, "cannot_judge", why));
   if (!box || box.width < 8 || box.height < 8) return unclearAll("face");
@@ -190,10 +196,22 @@ export function observeCanvas(
   for (let p = 0, i = 0; p < n; p++, i += 4) gray[p] = grayAt(data, i);
   const blurred = blur5(gray, cw, ch);
 
-  const tzone = { x0: 0.36, y0: 0.32, x1: 0.64, y1: 0.7 };
-  const forehead = { x0: 0.28, y0: 0.08, x1: 0.72, y1: 0.28 };
-  const left = { x0: 0.1, y0: 0.38, x1: 0.38, y1: 0.74 };
-  const right = { x0: 0.62, y0: 0.38, x1: 0.9, y1: 0.74 };
+  let tzone = { x0: 0.36, y0: 0.32, x1: 0.64, y1: 0.7 };
+  let forehead = { x0: 0.28, y0: 0.08, x1: 0.72, y1: 0.28 };
+  let left = { x0: 0.1, y0: 0.38, x1: 0.38, y1: 0.74 };
+  let right = { x0: 0.62, y0: 0.38, x1: 0.9, y1: 0.74 };
+  if (landmarks && landmarks.length > 300) {
+    const toCrop = (rect: { x0: number; y0: number; x1: number; y1: number }) => ({
+      x0: (rect.x0 - x) / w,
+      y0: (rect.y0 - y) / h,
+      x1: (rect.x1 - x) / w,
+      y1: (rect.y1 - y) / h,
+    });
+    tzone = toCrop(regionBox(landmarks, REGION_IDX.nose, canvas.width, canvas.height));
+    forehead = toCrop(regionBox(landmarks, REGION_IDX.forehead, canvas.width, canvas.height));
+    left = toCrop(regionBox(landmarks, REGION_IDX.leftCheek, canvas.width, canvas.height));
+    right = toCrop(regionBox(landmarks, REGION_IDX.rightCheek, canvas.width, canvas.height));
+  }
 
   const acc = {
     tHf: 0,
