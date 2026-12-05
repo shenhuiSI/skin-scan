@@ -2,7 +2,7 @@
 
 手机网页：拍一张正脸，做拍前质检，用结果卡描述**照片里能看见的外观**。不是诊断，没有总分。
 
-拍摄页用本机 Face Landmarker 锁五官网格（模型在 `frontend/public/mediapipe/`，不跑 Google）。拍下的正脸在浏览器里观察毛孔、纹理、色泽、泛红。看不清就写「本次无法判断」。不是医疗设备。Face++ 只能走带 Key 的服务端，不能写进 GitHub Pages。
+拍摄页用本机 Face Landmarker 把五官密网格贴在脸上（`.task` 在 `frontend/public/mediapipe/`，wasm 构建时从 npm 包拷进站点，不跑 Google）。拍下的正脸在浏览器里观察毛孔、纹理、色泽、泛红。看不清就写「本次无法判断」。不是医疗设备。Face++ 只能走带 Key 的服务端，不能写进 GitHub Pages。
 
 ## 本地运行
 

@@ -60,7 +60,6 @@ export function Capture({ onReport, onBack }: Props) {
         }
         video.srcObject = stream;
         await video.play();
-        await modelP;
         if (dead) return;
 
         const tick = (now: number) => {
@@ -69,12 +68,17 @@ export function Capture({ onReport, onBack }: Props) {
           const v = videoRef.current;
           const overlay = overlayRef.current;
           const stage = stageRef.current;
-          if (!v?.videoWidth || !overlay || !stage) return;
+          if (!overlay || !stage) return;
+          const viewW = stage.clientWidth;
+          const viewH = stage.clientHeight;
+          if (!v?.videoWidth) {
+            const idle = fitCanvas(overlay, viewW, viewH);
+            if (idle) drawTrack(idle, viewW, viewH, 720, 1280, true, null, false, now);
+            return;
+          }
           const hit = ready ? detectFace(v) : { count: 0, box: null, landmarks: null, yaw: null };
           boxRef.current = hit.box;
           lmRef.current = hit.landmarks;
-          const viewW = stage.clientWidth;
-          const viewH = stage.clientHeight;
           const ctx = fitCanvas(overlay, viewW, viewH);
           const q = analyzeFrame(v, hit.box, ready);
           if (hit.count > 1) {
@@ -97,6 +101,7 @@ export function Capture({ onReport, onBack }: Props) {
               facing === "user",
               hit.landmarks,
               ok,
+              now,
             );
           }
           if (now - lastUi > 100) {
@@ -107,27 +112,42 @@ export function Capture({ onReport, onBack }: Props) {
               !ready
                 ? "正在加载人脸模型…"
                 : ok
-                  ? "已锁定正脸，可以拍"
+                  ? "五官已锁定，可以拍"
                   : hit.count === 0
-                    ? "正在找你的脸，正对镜头"
+                    ? "正在识别五官，请正对镜头"
                     : q.notes[0] || "把脸对正",
             );
           }
         };
         raf = requestAnimationFrame(tick);
+        await modelP;
       } catch {
         await modelP;
         if (dead) return;
         setErr("打不开摄像头。请允许权限，或改从相册选一张正脸。");
         setHint(ready ? "摄像头没打开，可以从相册选一张正脸" : "人脸模型还没准备好，可稍后重试");
-        const overlay = overlayRef.current;
-        const stage = stageRef.current;
-        if (overlay && stage) {
+        const idle = (now: number) => {
+          if (dead) return;
+          raf = requestAnimationFrame(idle);
+          const overlay = overlayRef.current;
+          const stage = stageRef.current;
+          if (!overlay || !stage) return;
           const ctx = fitCanvas(overlay, stage.clientWidth, stage.clientHeight);
           if (ctx) {
-            drawTrack(ctx, stage.clientWidth, stage.clientHeight, 720, 1280, true, null, false);
+            drawTrack(
+              ctx,
+              stage.clientWidth,
+              stage.clientHeight,
+              720,
+              1280,
+              true,
+              null,
+              false,
+              now,
+            );
           }
-        }
+        };
+        raf = requestAnimationFrame(idle);
       }
     }
     start();

@@ -10,6 +10,19 @@ export const OVAL = [
 const LEFT_EYE = [33, 160, 158, 133, 153, 144];
 const RIGHT_EYE = [263, 387, 385, 362, 380, 373];
 const LIPS = [61, 185, 40, 37, 0, 267, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
+const IRIS = [468, 469, 470, 471, 472, 473, 474, 475, 476, 477];
+
+let MESH = new Uint16Array(0);
+
+export function setMeshEdges(edges: { start: number; end: number }[]): void {
+  const pairs: number[] = [];
+  for (const e of edges) {
+    if (e.start < 468 && e.end < 468) {
+      pairs.push(e.start, e.end);
+    }
+  }
+  MESH = new Uint16Array(pairs);
+}
 
 export const REGION_IDX = {
   forehead: [10, 67, 109, 108, 151, 337, 338, 297],
@@ -60,6 +73,126 @@ export function fitCanvas(canvas: HTMLCanvasElement, viewW: number, viewH: numbe
   return ctx;
 }
 
+function reduceMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function bounds(pts: Pt[]): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function corners(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  len: number,
+  color: string,
+) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, y + len);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + len, y);
+  ctx.moveTo(x + w - len, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + len);
+  ctx.moveTo(x, y + h - len);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x + len, y + h);
+  ctx.moveTo(x + w - len, y + h);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + w, y + h - len);
+  ctx.stroke();
+}
+
+function sweep(
+  ctx: CanvasRenderingContext2D,
+  clip: Pt[],
+  now: number,
+  locked: boolean,
+) {
+  if (now <= 0 || reduceMotion()) return;
+  const { minX, minY, maxX, maxY } = bounds(clip);
+  const period = locked ? 2200 : 1300;
+  const y = minY + (maxY - minY) * ((now % period) / period);
+  ctx.save();
+  poly(ctx, clip);
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, y - 22, 0, y + 22);
+  const peak = locked ? "rgba(154, 216, 207, 0.5)" : "rgba(246, 241, 234, 0.42)";
+  g.addColorStop(0, "rgba(154, 216, 207, 0)");
+  g.addColorStop(0.5, peak);
+  g.addColorStop(1, "rgba(154, 216, 207, 0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(minX - 10, y - 22, maxX - minX + 20, 44);
+  ctx.strokeStyle = locked ? "rgba(154, 216, 207, 0.95)" : "rgba(246, 241, 234, 0.85)";
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.moveTo(minX, y);
+  ctx.lineTo(maxX, y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawMesh(ctx: CanvasRenderingContext2D, landmarks: Pt[], map: (p: Pt) => Pt, color: string) {
+  if (MESH.length < 2) return;
+  ctx.beginPath();
+  for (let i = 0; i < MESH.length; i += 2) {
+    const a = landmarks[MESH[i]];
+    const b = landmarks[MESH[i + 1]];
+    if (!a || !b) continue;
+    const p = map(a);
+    const q = map(b);
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 0.55;
+  ctx.stroke();
+}
+
+function hunt(ctx: CanvasRenderingContext2D, viewW: number, viewH: number, now: number) {
+  const cx = viewW / 2;
+  const cy = viewH * 0.44;
+  const w = Math.min(viewW * 0.62, 280);
+  const h = w * 1.28;
+  const pulse = reduceMotion() ? 1 : 1 + 0.035 * Math.sin(now / 200);
+  const bw = w * pulse;
+  const bh = h * pulse;
+  const x = cx - bw / 2;
+  const y = cy - bh / 2;
+  ctx.fillStyle = "rgba(16, 22, 24, 0.28)";
+  ctx.fillRect(0, 0, viewW, viewH);
+  corners(ctx, x, y, bw, bh, 22, "rgba(246, 241, 234, 0.78)");
+  ctx.strokeStyle = "rgba(246, 241, 234, 0.18)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 10, y + 10, bw - 20, bh - 20);
+  sweep(
+    ctx,
+    [
+      { x, y },
+      { x: x + bw, y },
+      { x: x + bw, y: y + bh },
+      { x, y: y + bh },
+    ],
+    now || 1,
+    false,
+  );
+}
+
 export function drawTrack(
   ctx: CanvasRenderingContext2D,
   viewW: number,
@@ -69,39 +202,18 @@ export function drawTrack(
   mirror: boolean,
   landmarks: Pt[] | null,
   locked: boolean,
+  now = 0,
 ): void {
   ctx.clearRect(0, 0, viewW, viewH);
   const map = (p: Pt) => mapPoint(p.x, p.y, videoW, videoH, viewW, viewH, mirror);
 
   if (!landmarks || landmarks.length < 400) {
-    const cx = viewW / 2;
-    const cy = viewH * 0.44;
-    const rx = Math.min(viewW * 0.28, 120);
-    const ry = rx * 1.28;
-    ctx.fillStyle = "rgba(16, 22, 24, 0.42)";
-    ctx.fillRect(0, 0, viewW, viewH);
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.setLineDash([6, 6]);
-    ctx.strokeStyle = "rgba(246, 241, 234, 0.45)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(246, 241, 234, 0.7)";
-    ctx.font = "13px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("引导框 · 还没有锁到脸", cx, cy + ry + 22);
+    hunt(ctx, viewW, viewH, now);
     return;
   }
 
   const oval = OVAL.map((i) => map(landmarks[i]));
-  ctx.fillStyle = "rgba(16, 22, 24, 0.5)";
+  ctx.fillStyle = "rgba(16, 22, 24, 0.32)";
   ctx.fillRect(0, 0, viewW, viewH);
   ctx.save();
   ctx.globalCompositeOperation = "destination-out";
@@ -111,16 +223,23 @@ export function drawTrack(
 
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.strokeStyle = locked ? "#9ad8cf" : "rgba(246, 241, 234, 0.85)";
-  ctx.lineWidth = locked ? 2.4 : 1.6;
-  ctx.shadowColor = locked ? "rgba(154, 216, 207, 0.55)" : "transparent";
-  ctx.shadowBlur = locked ? 8 : 0;
+  drawMesh(
+    ctx,
+    landmarks,
+    map,
+    locked ? "rgba(154, 216, 207, 0.55)" : "rgba(246, 241, 234, 0.38)",
+  );
+
+  ctx.strokeStyle = locked ? "#9ad8cf" : "rgba(246, 241, 234, 0.9)";
+  ctx.lineWidth = locked ? 2.2 : 1.5;
+  ctx.shadowColor = locked ? "rgba(154, 216, 207, 0.45)" : "transparent";
+  ctx.shadowBlur = locked ? 6 : 0;
   poly(ctx, oval);
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  ctx.lineWidth = 1.4;
-  ctx.strokeStyle = locked ? "#cfeee9" : "rgba(246, 241, 234, 0.8)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = locked ? "#d7f4ef" : "rgba(246, 241, 234, 0.92)";
   poly(ctx, LEFT_EYE.map((i) => map(landmarks[i])));
   ctx.stroke();
   poly(ctx, RIGHT_EYE.map((i) => map(landmarks[i])));
@@ -128,27 +247,50 @@ export function drawTrack(
   poly(ctx, LIPS.map((i) => map(landmarks[i])));
   ctx.stroke();
 
+  if (landmarks.length >= 478) {
+    ctx.lineWidth = 1.1;
+    poly(ctx, IRIS.slice(0, 5).map((i) => map(landmarks[i])));
+    ctx.stroke();
+    poly(ctx, IRIS.slice(5).map((i) => map(landmarks[i])));
+    ctx.stroke();
+  }
+
   const dots = [1, 4, 33, 263, 61, 291, 13];
   ctx.fillStyle = locked ? "#9ad8cf" : "#f6f1ea";
   for (const i of dots) {
     const p = map(landmarks[i]);
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, 2.1, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.font = "12px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#e8f6f3";
-  const tags: [string, number][] = [
-    ["额", 10],
-    ["鼻", 4],
-    ["颊", 50],
-    ["颊", 280],
-  ];
-  for (const [label, i] of tags) {
-    const p = map(landmarks[i]);
-    ctx.fillText(label, p.x, p.y - 8);
+  const box = bounds(oval);
+  const pad = 10;
+  corners(
+    ctx,
+    box.minX - pad,
+    box.minY - pad,
+    box.maxX - box.minX + pad * 2,
+    box.maxY - box.minY + pad * 2,
+    18,
+    locked ? "#9ad8cf" : "rgba(246, 241, 234, 0.75)",
+  );
+  sweep(ctx, oval, now, locked);
+
+  if (locked) {
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e8f6f3";
+    const tags: [string, number][] = [
+      ["额", 10],
+      ["鼻", 4],
+      ["颊", 50],
+      ["颊", 280],
+    ];
+    for (const [label, i] of tags) {
+      const p = map(landmarks[i]);
+      ctx.fillText(label, p.x, p.y - 10);
+    }
   }
 }
 

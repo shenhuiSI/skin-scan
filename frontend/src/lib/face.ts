@@ -1,4 +1,4 @@
-import { boxFromLandmarks, yawFrom, type Pt } from "./overlay";
+import { boxFromLandmarks, setMeshEdges, yawFrom, type Pt } from "./overlay";
 import type { FaceBox } from "./quality";
 
 type Landmark = { x: number; y: number; z?: number };
@@ -47,12 +47,44 @@ function asset(path: string): string {
   return `${root}${path.replace(/^\//, "")}`;
 }
 
+async function reachable(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: "GET" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function filesetFrom(
+  mod: typeof import("@mediapipe/tasks-vision"),
+): Promise<Awaited<ReturnType<typeof mod.FilesetResolver.forVisionTasks>>> {
+  const bases = [
+    asset("mediapipe/wasm"),
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm",
+    "https://unpkg.com/@mediapipe/tasks-vision@0.10.17/wasm",
+    "https://cdn.npmmirror.com/packages/@mediapipe/tasks-vision/0.10.17/files/wasm",
+  ];
+  let last = "";
+  for (const base of bases) {
+    const root = base.replace(/\/$/, "");
+    if (!(await reachable(`${root}/vision_wasm_internal.js`))) {
+      last = `${root} 不可用`;
+      continue;
+    }
+    try {
+      return await mod.FilesetResolver.forVisionTasks(root);
+    } catch (e) {
+      last = e instanceof Error ? e.message : String(e);
+    }
+  }
+  throw new Error(last || "人脸运算库加载失败");
+}
+
 async function load(): Promise<boolean> {
   try {
     const mod = await import("@mediapipe/tasks-vision");
-    const fileset = await mod.FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm",
-    );
+    const fileset = await filesetFrom(mod);
     const model = { modelAssetPath: asset("mediapipe/face_landmarker.task") };
     videoLm = await mod.FaceLandmarker.createFromOptions(fileset, {
       baseOptions: model,
@@ -64,6 +96,7 @@ async function load(): Promise<boolean> {
       runningMode: "IMAGE",
       numFaces: 2,
     });
+    setMeshEdges(mod.FaceLandmarker.FACE_LANDMARKS_TESSELATION ?? []);
     return true;
   } catch (e) {
     failed = true;

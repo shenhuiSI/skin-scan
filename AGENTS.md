@@ -13,8 +13,8 @@
 - 固定模板，不接 LLM。就医文案固定展示，不由分数触发。
 - 报告只存在当前会话。默认不把原图写盘。第三方（Face++）与自有处理分开写进同意文案。
 - 拍照路径必须用这张照片在本机计算，不准回填固定假数据。`mode: mock` 只用于「示例报告」，界面必须标明不是对用户这张脸的分析。
-- 拍摄必须画出跟着脸走的五官网格；禁止只放一个不会动的引导椭圆冒充识别。
-- 人脸模型放仓库 `frontend/public/mediapipe/`，不要运行时去拉 Google Storage。
+- 拍摄必须画出跟着脸走的密网格（Face Mesh tessellation）；禁止只放一个不会动的引导椭圆冒充识别。
+- 人脸模型 `.task` 放仓库 `frontend/public/mediapipe/`。wasm 从 `@mediapipe/tasks-vision` 在构建时拷进 dist，开发态由 Vite 中间件提供。不要运行时去拉 Google Storage。
 - 不把 Face++ 公开文档写成已验收能力。Face++ 只能走带 Key 的服务端，不能写进 GitHub Pages 前端。
 
 ## 不要做

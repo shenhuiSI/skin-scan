@@ -72,7 +72,7 @@ function gradeFrom(score: number, a: number, b: number): Exclude<Grade, "cannot_
   return "high";
 }
 
-function card(id: string, grade: Grade, why: Why): ObservationCard {
+function card(id: string, grade: Grade, why: Why, note = ""): ObservationCard {
   const spec = CARDS[id];
   const unclear = spec.unclear[why] || spec.unclear.default;
   return {
@@ -81,7 +81,10 @@ function card(id: string, grade: Grade, why: Why): ObservationCard {
     region: spec.region,
     status: grade === "cannot_judge" ? "cannot_judge" : "observed",
     visibility: grade === "cannot_judge" ? null : grade,
-    seen: grade === "cannot_judge" ? "本次无法判断" : spec.seen[grade],
+    seen:
+      grade === "cannot_judge"
+        ? "本次无法判断"
+        : spec.seen[grade] + note,
     limits: grade === "cannot_judge" ? unclear : spec.limits,
   };
 }
@@ -296,10 +299,16 @@ export function observeCanvas(
   const toneGrade: Grade = toneWhy !== "default" ? "cannot_judge" : gradeFrom(tone, 7, 14);
   const redGrade: Grade = redWhy !== "default" ? "cannot_judge" : gradeFrom(Math.max(0, redDelta), 6, 14);
 
+  let toneNote = "";
+  if (toneGrade !== "cannot_judge") {
+    if (leftM - rightM > 7) toneNote = "这张图里左侧脸颊看起来更深一点。";
+    else if (rightM - leftM > 7) toneNote = "这张图里右侧脸颊看起来更深一点。";
+  }
+
   return [
     card("pore_visibility", poreGrade, poreWhy),
     card("texture_visibility", texGrade, texWhy),
-    card("local_uneven_tone", toneGrade, toneWhy),
+    card("local_uneven_tone", toneGrade, toneWhy, toneNote),
     card("local_redness", redGrade, redWhy),
   ];
 }
