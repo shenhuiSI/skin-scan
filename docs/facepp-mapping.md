@@ -1,6 +1,8 @@
 # Face++ 字段映射（未验收）
 
-公开文档不能代替实际 JSON。接通测试 Key 之后，把一次真实响应（去掉照片）贴进 `docs/facepp-sample.json`，再逐项填表。
+申请：电脑打开 https://console.faceplusplus.com.cn/ 注册并创建应用，复制 API Key / API Secret。皮肤分析要单独开通（基础 `skinanalyze`、高阶 `skinanalyze_advanced`、专业版）。试用 Key 常 403。环境变量 `FACEPP_API_KEY` / `FACEPP_API_SECRET`，禁止进 git 和前端。照片若接通会发到 `api-cn.faceplusplus.com`。
+
+公开文档不能代替实际 JSON。接通测试 Key 之后，把一次真实响应（去掉照片）贴进 `docs/facepp-sample.json`，再逐项填表。后端 `FaceppProvider` 在表填好前不发请求。
 
 候选指标若对应字段缺失、为枚举「有无」、或无法定位，产品侧一律 **本次无法判断**。不要换算成 0–100，不要用 0 填缺失。
 
